@@ -120,7 +120,7 @@ Features kept by the final model (min_votes = 3): `age`, `priors_count`
 - Fixing the pipeline 
 | What broke | Why it broke | How it was fixed |
 | ---------- | ------------ | ---------------- |
-
+| KeyError: 'score_text' in fairness_report | The fairness report always compared the model with COMPAS’s own risk score, a column only COMPAS has | Reference score moved to an optional config key data.reference_score; the comparison only runs when it’s set |
 
 ## The problem
 

@@ -117,7 +117,8 @@ def main(config_path: str = "config.yaml"):
     for name in metrics:
         print(f"  {name:<18s} {final_scores[name].mean():.3f} ± {final_scores[name].std(ddof=1):.3f}")
     report += "\n\n" + oof_classification_report(y_train, oof_proba)
-    report += "\n" + fairness_report(y_train, oof_proba, extras_train, sensitive_attr=config["data"]["sensitive_attr"])
+    report += "\n" + fairness_report(y_train, oof_proba, extras_train, sensitive_attr=config["data"]["sensitive_attr"], 
+                                     reference_score=config["data"].get("reference_score"))
 
     pipeline.fit(X_train, y_train)
     refit = f"Final model: {model_type} refit on all {len(X_train)} development rows."

@@ -3,6 +3,10 @@ data:
   target: "two_year_recid"
   sensitive_attr: "race"          # excluded from model features, used only to audit fairness
   drop_columns: ["id", "decile_score", "score_text"]  # identifiers / COMPAS's own score, not our model's inputs
+  reference_score:            # an existing system's prediction to compare against (optional)
+    column: "score_text"
+    negative_value: "Low"     # anything else counts as a positive prediction
+    label: "COMPAS's own score"
 
 test_set:
   size: 0.2
