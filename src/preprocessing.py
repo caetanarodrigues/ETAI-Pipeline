@@ -57,6 +57,15 @@ def _canonicalize_categories(df: pd.DataFrame, columns_and_maps: dict, placehold
         out.loc[out[col].astype(str).str.strip().isin(placeholder_tokens), col] = np.nan
     return out
 
+def _placeholders_to_nan(df: pd.DataFrame, columns: list, placeholder_tokens: set) -> pd.DataFrame:
+    """Turns placeholder tokens into real missing values in `columns` (no category mapping needed)."""
+    out = df.copy()
+    for col in columns:
+        if col in out.columns:
+            text = out[col].astype(str).str.strip()
+            out[col] = out[col].mask(text.isin(placeholder_tokens), np.nan)
+    return out
+
 
 def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     """
@@ -75,6 +84,7 @@ def clean_dataset(df: pd.DataFrame, diagnostics_config: dict) -> pd.DataFrame:
     flag_invalid_values(out, diagnostics_config.get("validity_rules", {}))
 
     out = _canonicalize_categories(out, diagnostics_config.get("canonical_categories", {}), placeholder_tokens)
+    out = _placeholders_to_nan(out, diagnostics_config.get("placeholder_columns", []), placeholder_tokens)
 
     columns_to_drop = [c for c in diagnostics_config.get("redundant_columns", []) if c in out.columns]
     out = out.drop(columns=columns_to_drop)
@@ -117,7 +127,8 @@ def split_features_target(df: pd.DataFrame, data_config: dict, mnar_indicator_so
     df = add_missingness_indicators(df, mnar_indicator_sources)
     y = df[target] if target in df.columns else None
 
-    extras_cols = [c for c in [sensitive_attr, "score_text"] if c in df.columns]
+    reference_col = (data_config.get("reference_score") or {}).get("column")
+    extras_cols = [c for c in [sensitive_attr, reference_col] if c and c in df.columns]
     extras = df[extras_cols].copy() if extras_cols else None
 
     always_drop = set(drop_columns) | {target, sensitive_attr}

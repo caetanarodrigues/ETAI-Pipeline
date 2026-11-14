@@ -117,10 +117,12 @@ Features kept by the final model (min_votes = 3): `age`, `priors_count`
 --> The model with selection scores 0.725, against 0.727 without it. The difference is smaller than the fold-to-fold std, and the corrected t-test finds no significant difference (p = 0.34), so the smaller model is as good. The final model keeps only `age` and `priors_count`, the two features every voter agreed on. That makes sense: they are the strongest predictors of reoffending in COMPAS, and the other features (juvenile counts, sex, charge degree, the missingness flags) add little once the model knows them. The chosen `min_votes` changed across the outer folds (2, 1, 2, 1, 2), and the top trials mix 1 and 3 at the same score, so how much to select barely matters here. I would keep selection on: a 2-feature model that ranks people as well as the 10-feature one is easier to explain and audit, which matters for a risk score used on real people. The cost is training time, since the selector fits three extra models per fold.
 
 ### Week 9
-- Fixing the pipeline 
 | What broke | Why it broke | How it was fixed |
 | ---------- | ------------ | ---------------- |
-| KeyError: 'score_text' in fairness_report | The fairness report always compared the model with COMPAS’s own risk score, a column only COMPAS has | Reference score moved to an optional config key data.reference_score; the comparison only runs when it’s set |
+| `KeyError: 'score_text'` in `fairness_report` | The fairness report always compared the model with COMPAS’s own risk score, a column only COMPAS has | Reference score moved to an optional config key `data.reference_score`; the comparison only runs when it’s set |
+| No error: `"score_text"` hardcoded in `split_features_target` | Extras assumed COMPAS’s column | Extras built from `sensitive_attr` plus the configured reference column | 
+| No error: `?` was still a category (0 missing instead of 379 / 381 / 86) and the missingness flags were all zero | Placeholder cleanup only ran on columns listed in `canonical_categories`, which is empty for Adult | New `diagnostics.placeholder_columns`, handled by `_placeholders_to_nan` in `clean_dataset` |
+| No predictions file | The pipeline never predicted label-free data | `predict_new_data` in `main.py` after the final refit, driven by `data.predict_path` and `output.predictions` |
 
 ## The problem
 
