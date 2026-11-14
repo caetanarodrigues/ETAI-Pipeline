@@ -7,12 +7,14 @@ and the no-model floor on the same folds
 -> [if tuning is enabled: nested CV of the tuning procedure, then tuning on all development rows]
 -> out-of-fold reports -> refit on all development rows -> scoreboard + full report
 """
+import os
 import sys
 import shutil
 import tempfile
 from datetime import datetime
 
 import optuna
+import pandas as pd
 import yaml
 from sklearn.model_selection import StratifiedKFold
 
@@ -27,6 +29,22 @@ from src.results import save_run, save_scores
 def load_config(path: str = "config.yaml") -> dict:
     with open(path, "r") as f:
         return yaml.safe_load(f)
+
+def predict_new_data(pipeline, config: dict, threshold: float = 0.5) -> str:
+    """Predicts the label-free file at data.predict_path with the refit pipeline: one row out per row in."""
+    raw = load_data(config["data"]["predict_path"])
+    clean = clean_dataset(raw, config["diagnostics"])            # same cleaning, no drop_duplicate_rows
+    X_new, _, _ = split_features_target(clean, config["data"],
+                                        config["preprocessing"].get("mnar_indicator_sources", []))
+    proba = pipeline.predict_proba(X_new)[:, 1]
+    id_column = config["diagnostics"]["id_column"]
+    preds = pd.DataFrame({id_column: clean[id_column].values, "probability": proba,
+                          "prediction": (proba >= threshold).astype(int)})
+    assert len(preds) == len(raw), "every row needs a prediction"
+    path = config["output"]["predictions"]
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    preds.to_csv(path, index=False)
+    return f"Predictions: {len(preds)} rows saved to {path} ({int(preds['prediction'].sum())} predicted 1)."
 
 
 def main(config_path: str = "config.yaml"):
@@ -122,10 +140,15 @@ def main(config_path: str = "config.yaml"):
 
     pipeline.fit(X_train, y_train)
     refit = f"Final model: {model_type} refit on all {len(X_train)} development rows."
+    all_features = pipeline.named_steps["prep"].get_feature_names_out()
+    refit += f"\nFeatures into the model: {len(all_features)}: {', '.join(all_features)}"
+    
     if selection_enabled:
         all_features = pipeline.named_steps["prep"].get_feature_names_out()
         kept = pipeline.named_steps["select"].get_feature_names_out(all_features)
         refit += f"\nFeatures kept: {len(kept)} of {len(all_features)}: {', '.join(kept)}"
+    if config["data"].get("predict_path"):
+        refit += "\n" + predict_new_data(pipeline, config)
     report += "\n" + refit + "\n"
 
     row = {"run": run, "data": config["data"]["path"], "model": model_type, "tuned": tuning_enabled,
