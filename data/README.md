@@ -120,9 +120,43 @@ Features kept by the final model (min_votes = 3): `age`, `priors_count`
 | What broke | Why it broke | How it was fixed |
 | ---------- | ------------ | ---------------- |
 | `KeyError: 'score_text'` in `fairness_report` | The fairness report always compared the model with COMPAS’s own risk score, a column only COMPAS has | Reference score moved to an optional config key `data.reference_score`; the comparison only runs when it’s set |
-| No error: `"score_text"` hardcoded in `split_features_target` | Extras assumed COMPAS’s column | Extras built from `sensitive_attr` plus the configured reference column | 
+| No error: `"score_text"` hardcoded in `split_features_target` | Extras assumed COMPAS’s column | Extras built from `sensitive_attr` plus the configured reference column |
 | No error: `?` was still a category (0 missing instead of 379 / 381 / 86) and the missingness flags were all zero | Placeholder cleanup only ran on columns listed in `canonical_categories`, which is empty for Adult | New `diagnostics.placeholder_columns`, handled by `_placeholders_to_nan` in `clean_dataset` |
 | No predictions file | The pipeline never predicted label-free data | `predict_new_data` in `main.py` after the final refit, driven by `data.predict_path` and `output.predictions` |
+| `compare_selection.py` only reads `results/runs.csv` | The week 8 comparison script assumed the COMPAS scoreboard | New `compare_runs.py`, which takes the scoreboard and two run ids as arguments |
+| Fairness caption said "did NOT reoffend" | COMPAS wording in a general report | Neutral wording: "true class is 0, but were predicted 1" |
+
+Check after cleaning (`python cleaning_check.py`): 6,000 rows; 379 missing in `workclass`, 381 in `occupation`, 86 in `native_country`; no `?` category left.
+
+**Results**
+Selection metric: ROC-AUC · 5-fold stratified CV on the 4,800 development rows (same folds for every run) · tuning off · F1 for class 1 at threshold 0.5
+
+| Model | Feature selection | ROC-AUC | Accuracy | F1 | Reaches all three targets? |
+|---|---|---|---|---|---|
+| Dummy | off | 0.500 | 0.761 | 0.000 | no (floor) |
+| Decision tree | off | 0.732 | 0.804 | 0.591 | no |
+| Logistic regression | off | 0.894 | 0.846 | 0.638 | no |
+| Random forest | off | 0.898 | 0.853 | 0.642 | no |
+| HistGradientBoosting | off | 0.900 | 0.856 | 0.661 | no (ROC-AUC is 0.8997) |
+| Gradient boosting | off | 0.908 | 0.860 | 0.667 | yes |
+| **Gradient boosting (final)** | **min_votes 2** | **0.912 ± 0.016** | **0.862 ± 0.011** | **0.676 ± 0.036** | **yes** |
+| *Target* | | *≥ 0.90* | *≥ 0.855* | *≥ 0.66* | |
+
+Features kept by the final model (8 of 37): `age`, `education_num`, `capital_gain`, `capital_loss`, `hours_per_week`, `marital_status`, `occupation`, `relationship`. None of the `v` columns were kept.
+
+Corrected paired t-test on ROC-AUC (final run − other run):
+
+| Final run vs. | Mean diff | Wins | p |
+|---|---|---|---|
+| Logistic regression | +0.018 | 5/5 | 0.003 |
+| HistGradientBoosting | +0.012 | 5/5 | 0.028 |
+| Gradient boosting without selection | +0.004 | 3/5 | 0.33 |
+
+Fairness (final model, out-of-fold): false positive rate 0.02 for women (n = 1,390) and 0.08 for men (n = 2,261).
+
+Predictions for the 2,000 new people in `data/adult_new.csv`: `results_adult/predictions_adult_new.csv` (`id`, `probability`, `prediction`), 2,000 rows, 366 predicted to earn more than 50K.
+
+--> Analysis: The hardest assumption to find was the placeholder cleanup. It never crashed, and the scores were already above the targets with `?` treated as a normal category, so only the check on the missing counts showed that the config was not doing what it said. What got the pipeline to the target scores was a boosting model on correctly cleaned data: logistic regression and the single tree stay below the accuracy and F1 targets, while gradient boosting reaches all three with default settings. Feature selection does not change the score significantly (p = 0.33), but it reaches the same score with 8 features instead of 37, so I keep it on. All 25 undocumented `v` columns were dropped, which suggests they are noise. Recall for class 1 is only 0.61 at threshold 0.5, so the model still misses about four in ten people who earn more than 50K.
 
 ## The problem
 
