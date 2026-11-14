@@ -141,8 +141,8 @@ def main(config_path: str = "config.yaml"):
     pipeline.fit(X_train, y_train)
     refit = f"Final model: {model_type} refit on all {len(X_train)} development rows."
     all_features = pipeline.named_steps["prep"].get_feature_names_out()
-    refit += f"\nFeatures into the model: {len(all_features)}: {', '.join(all_features)}"
-    
+    refit += f"\nFeatures after preprocessing: {len(all_features)}: {', '.join(all_features)}"
+
     if selection_enabled:
         all_features = pipeline.named_steps["prep"].get_feature_names_out()
         kept = pipeline.named_steps["select"].get_feature_names_out(all_features)
