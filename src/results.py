@@ -24,6 +24,7 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     path = os.path.join(results_dir, f"run_{run}.txt")
 
     cv = config["cv"]
+    imputation = config["preprocessing"].get("imputation", {})
     tuning = config.get("tuning", {})
     tuning_line = (f"Optuna, {tuning['n_trials']} trials x {tuning['n_splits']} folds, nested CV  "
                    f"random_state={tuning['random_state']}" if tuning.get("enabled") else "off")
@@ -35,9 +36,10 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
         f"Run: {run}\n"
         f"Model: {config['model']['type']}  params={config['model']['params']}\n"
         f"Preprocessing: encoder={config['preprocessing']['encoder']}  "
-        f"scaler={config['preprocessing']['scaler']}\n"
+        f"scaler={config['preprocessing']['scaler']}  "
+        f"numeric imputer={imputation.get('numeric_strategy', 'median')}\n"
         f"CV: {cv['n_splits']} stratified folds  shuffle={cv.get('shuffle', True)}  "
-        f"random_state={cv.get('random_state')}  metric={cv.get('scoring', 'accuracy')}\n"
+        f"random_state={cv.get('random_state')}\n"
         f"Metrics: {cv['metrics']}  selection metric: {cv['selection_metric']}\n"
         f"Feature selection: {selection_line}\n"
         f"Tuning: {tuning_line}\n"

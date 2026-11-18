@@ -13,6 +13,7 @@
 | 7 | added Gradient Boosting, HistGradientBoosting and Naive Bayes; 8 metrics from out-of-fold probabilities; ROC-AUC as the selection metric; scoreboard in `results/runs.csv` with the no-model floor and untuned score per run |
 | 8 | added XGBoost (with gamma, reg_alpha, reg_lambda, min_child_weight in its search space); feature selection with VoteSelector as a Pipeline step, refit inside every fold, `min_votes` tuned with the model in nested CV; cached prep/select steps |
 | 9 | used the pipeline in a different dataset, fixing errors coming from specific code for COMPAS |
+| 10 | imputer as a setting (median, mean, knn, iterative, random_forest), numeric columns scaled before imputing; main.py saves the fitted pipeline to models/model.joblib; new predict.py predicts a CSV from the terminal |
 
 ## Preprocessing decisions
 
@@ -157,6 +158,31 @@ Fairness (final model, out-of-fold): false positive rate 0.02 for women (n = 1,3
 Predictions for the 2,000 new people in `data/adult_new.csv`: `results_adult/predictions_adult_new.csv` (`id`, `probability`, `prediction`), 2,000 rows, 366 predicted to earn more than 50K.
 
 --> Analysis: The hardest assumption to find was the placeholder cleanup. It never crashed, and the scores were already above the targets with `?` treated as a normal category, so only the check on the missing counts showed that the config was not doing what it said. What got the pipeline to the target scores was a boosting model on correctly cleaned data: logistic regression and the single tree stay below the accuracy and F1 targets, while gradient boosting reaches all three with default settings. Feature selection does not change the score significantly (p = 0.33), but it reaches the same score with 8 features instead of 37, so I keep it on. All 25 undocumented `v` columns were dropped, which suggests they are noise. Recall for class 1 is only 0.61 at threshold 0.5, so the model still misses about four in ten people who earn more than 50K.
+
+### Week 10
+XGBoost (config.yaml params), tuning off, feature selection off, ROC-AUC, same 5 folds. Scoreboard restarted (old runs in `results/runs_beforeW10.csv`), because adding `"nan"` to `placeholder_tokens` changed the cleaning.
+
+| Imputer | Run | ROC-AUC (CV) |
+|---|---|---|
+| median | 20261118_141506 | 0.724 ± 0.017 |
+| knn | 20261118_142002 | 0.725 ± 0.015 |
+| iterative | 20261118_142113 | 0.724 ± 0.018 |
+| random_forest | 20261118_142135 | 0.723 ± 0.016 |
+
+Corrected paired t-test (`compare_runs.py`, median − other):
+
+| Median vs. | Mean diff | Wins | p |
+|---|---|---|---|
+| knn | −0.001 | 2/5 | 0.658 |
+| iterative | +0.000 | 3/5 | 0.933 |
+| random_forest | +0.001 | 4/5 | 0.385 |
+
+--> I keep median. The four imputers are within 0.002 ROC-AUC of each other, far less than the fold-to-fold std (~0.016), and no corrected test is significant. The model-based imputers have little to work with: they only see the five numeric columns, which say little about each other, so the simplest and fastest option is as good.
+
+Predicting new data: `python predict.py data/compas_new_people.csv predictions.csv`
+
+It loads the pipeline saved by `main.py` (`models/model.joblib`), so nothing is retrained, cleans the file with the same rules as training without dropping duplicates, and writes `predictions.csv` with one row per input row (20 here): `id`, `probability` (of reoffending within two years) and `prediction` (1 if the probability is ≥ 0.5). Gaps such as `"?"` are filled by the saved imputer, an unseen charge degree (`"X"`) is handled by the encoder, and the duplicated person gets the same prediction twice.
+
 
 ## The problem
 

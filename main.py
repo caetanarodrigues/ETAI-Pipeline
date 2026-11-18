@@ -14,6 +14,7 @@ import tempfile
 from datetime import datetime
 
 import optuna
+import joblib
 import pandas as pd
 import yaml
 from sklearn.model_selection import StratifiedKFold
@@ -75,8 +76,9 @@ def main(config_path: str = "config.yaml"):
     n_jobs = cv_config.get("n_jobs", 1)
     selection_config = config.get("feature_selection") or {}
     selection_enabled = selection_config.get("enabled", False)
+    imputer = config["preprocessing"].get("imputation", {}).get("numeric_strategy", "median")
     print(f"Model: {model_type}   |   selection metric: {selection_metric}   |   "
-          f"{cv_config['n_splits']}-fold CV   |   feature selection: "
+          f"{cv_config['n_splits']}-fold CV   |   imputer: {imputer}   |  feature selection: "
           f"{'min_votes ' + str(selection_config.get('min_votes', 2)) if selection_enabled else 'off'}")
     print(f"Data:  {len(X_train)} development rows   |   {len(X_test)} test rows locked away (not used)")
 
@@ -149,10 +151,17 @@ def main(config_path: str = "config.yaml"):
         refit += f"\nFeatures kept: {len(kept)} of {len(all_features)}: {', '.join(kept)}"
     if config["data"].get("predict_path"):
         refit += "\n" + predict_new_data(pipeline, config)
+
+    # The final fitted pipeline: what predict.py loads to predict new data.
+    model_path = config.get("output", {}).get("model_path", "models/model.joblib")
+    os.makedirs(os.path.dirname(model_path) or ".", exist_ok=True)
+    pipeline.set_params(memory=None)                # the cache folder is deleted at the end; the saved model doesn't need it
+    joblib.dump(pipeline, model_path)
+    refit += f"\nSaved the fitted pipeline to {model_path}"
     report += "\n" + refit + "\n"
 
     row = {"run": run, "data": config["data"]["path"], "model": model_type, "tuned": tuning_enabled,
-           "encoder": config["preprocessing"]["encoder"], "scaler": config["preprocessing"]["scaler"],
+           "encoder": config["preprocessing"]["encoder"], "scaler": config["preprocessing"]["scaler"], "imputer": imputer,
            "feature_selection": (f"min_votes {pipeline.named_steps['select'].min_votes}" if selection_enabled else "off"),
            "params": str(config["model"].get("params")), "tuned_params": str(study.best_params) if tuning_enabled else "",
            "metric": selection_metric, "mean": final_scores["validation"].mean(),
@@ -161,7 +170,7 @@ def main(config_path: str = "config.yaml"):
     runs = save_scores(config.get("output", {}).get("scoreboard", "results/runs.csv"), row)
     same = runs[(runs["data"] == row["data"]) & (runs["metric"] == selection_metric)]
     board = (same.sort_values("mean", ascending=False)
-             [["run", "model", "tuned", "feature_selection", "mean", "std", "untuned", "floor"]]
+             [["run", "model", "tuned", "imputer", "feature_selection", "mean", "std", "untuned", "floor"]]
              .rename(columns={"mean": selection_metric})
              .to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print(f"\nScoreboard (runs on the same data and metric; best first)\n{board}")
