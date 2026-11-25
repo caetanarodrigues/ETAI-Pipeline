@@ -14,6 +14,7 @@
 | 8 | added XGBoost (with gamma, reg_alpha, reg_lambda, min_child_weight in its search space); feature selection with VoteSelector as a Pipeline step, refit inside every fold, `min_votes` tuned with the model in nested CV; cached prep/select steps |
 | 9 | used the pipeline in a different dataset, fixing errors coming from specific code for COMPAS |
 | 10 | imputer as a setting (median, mean, knn, iterative, random_forest), numeric columns scaled before imputing; main.py saves the fitted pipeline to models/model.joblib; new predict.py predicts a CSV from the terminal |
+| 11 | `AnomalyScore` step (Isolation Forest or LOF, fitted on each fold's training rows) appends how unusual each person is as a feature; `anomaly` section in config.yaml; anomaly method in the runs table and report header |
 
 ## Preprocessing decisions
 
@@ -182,6 +183,38 @@ Corrected paired t-test (`compare_runs.py`, median − other):
 Predicting new data: `python predict.py data/compas_new_people.csv predictions.csv`
 
 It loads the pipeline saved by `main.py` (`models/model.joblib`), so nothing is retrained, cleans the file with the same rules as training without dropping duplicates, and writes `predictions.csv` with one row per input row (20 here): `id`, `probability` (of reoffending within two years) and `prediction` (1 if the probability is ≥ 0.5). Gaps such as `"?"` are filled by the saved imputer, an unseen charge degree (`"X"`) is handled by the encoder, and the duplicated person gets the same prediction twice.
+
+### Week 11
+**My guess**
+
+- Will the anomaly score improve the model? Yes
+- Are the people who reoffend the outliers? Yes
+
+Reoffending rate of the 5% most unusual people (by anomaly score) vs. everyone else, development set:
+
+| Method | Top 5% (n = …) | Everyone else (n = …) |
+|---|---|---|
+| Isolation Forest | 0.58 (n = 290) | 0.44 (n = 5,481) |
+| LOF | 0.52 (n = 289) | 0.45 (n = 5,482) |
+
+XGBoost (config.yaml params), median imputer, tuning off, feature selection on, ROC-AUC, same 5 folds.
+
+| Anomaly method | ROC-AUC (CV) |
+|---|---|---|
+| none | 0.721 ± 0.013 |
+| isolation_forest | 0.714 ± 0.013 |
+| lof | 0.715 ± 0.013 |
+
+Corrected paired t-test (`compare_runs.py`, none − other):
+
+| None vs. | Mean diff | Wins | p |
+|---|---|---|---|
+| isolation_forest | +0.007 | 4/5 | 0.270 |
+| lof | +0.006 | 4/5 | 0.091 |
+
+--> Was my guess right? No. The anomaly score did not help: both versions score slightly below the run without it (4/5 folds), and neither difference is significant. The reason shows in both tables: the Isolation Forest outliers do reoffend more (58% vs 44%), but they are unusual because of their priors and juvenile records, which the model already sees, so the score adds no new information; the selector drops it and the final model keeps only `age` and `priors_count`. I keep `method: "none"`: same or better score, one step less to fit and explain.
+
+`predict.py` still works with the new step: `python predict.py data/compas_new_people.csv predictions.csv` writes 20 rows (the fitted detector is saved inside the pipeline).
 
 
 ## The problem
