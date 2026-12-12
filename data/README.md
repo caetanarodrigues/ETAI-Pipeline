@@ -15,6 +15,7 @@
 | 9 | used the pipeline in a different dataset, fixing errors coming from specific code for COMPAS |
 | 10 | imputer as a setting (median, mean, knn, iterative, random_forest), numeric columns scaled before imputing; main.py saves the fitted pipeline to models/model.joblib; new predict.py predicts a CSV from the terminal |
 | 11 | `AnomalyScore` step (Isolation Forest or LOF, fitted on each fold's training rows) appends how unusual each person is as a feature; `anomaly` section in config.yaml; anomaly method in the runs table and report header |
+| 13 | `src/explain.py`: permutation importance (per fold), SHAP (bar, beeswarm, waterfall) and LIME for the final model, called from `main.py` when `explain.enabled`; `explain` section in config.yaml; plots saved to `results/explain_<run>/`; shap, lime, matplotlib in requirements.txt |
 
 ## Preprocessing decisions
 
@@ -216,6 +217,32 @@ Corrected paired t-test (`compare_runs.py`, none − other):
 
 `predict.py` still works with the new step: `python predict.py data/compas_new_people.csv predictions.csv` writes 20 rows (the fitted detector is saved inside the pipeline).
 
+### Week 13
+Final model: XGBoost (config.yaml params), median imputer, no anomaly score, feature selection off (so the model sees all 10 features and SHAP can rank them), tuning off. ROC-AUC 0.724 ± 0.017.
+
+**Global: the 3 most important features**
+
+| Rank | Permutation importance (ROC-AUC drop) | Mean \|SHAP\| (probability) |
+|---|---|---|
+| 1 | priors_count (0.146 ± 0.016) | priors_count (0.140) |
+| 2 | age (0.046 ± 0.008) | age (0.062) |
+| 3 | age_cat (0.018 ± 0.013) | age_cat (0.055) |
+
+--> Same order in both: `priors_count`, then `age`, then `age_cat`, and the other seven features are far behind (permutation importance ≤ 0.003, mean |SHAP| ≤ 0.015). The two methods measure different things, which shows in the size of the third feature: shuffling `age_cat` costs little ROC-AUC (0.018, with a std almost as large) because the model still has `age`, which carries the same information, while SHAP still gives `age_cat` almost as much credit as `age` (0.055 vs 0.062), because the two correlated features split the effect of being young or old. So `age_cat` is redundant for the score rather than unused, and "age" as a whole matters more than either column alone suggests.
+
+**Local: two people**
+
+*Person 9783 — probability 0.85 (23 years old, 6 priors, felony charge, male):*
+- SHAP: starting from the average probability of 0.49, his 6 priors raise it by 0.19 and being under 25 raises it by another 0.15 (`age_cat` +0.10 and `age` +0.04 together); the felony charge (+0.02) and sex (+0.01) add very little. Result: 0.85.
+- LIME (fidelity R² 0.68): "more than 4 priors" (+0.37), "age ≤ 25" (+0.14) and "under 25" (+0.13) push the probability up; "no juvenile felonies" (−0.09) pushes it down.
+
+*Person 2656 — probability 0.17 (58 years old, 1 prior, felony charge, male):*
+- SHAP: his age lowers the probability by 0.20 (`age` −0.15 and `age_cat` −0.05 together) and having only 1 prior lowers it by another 0.11; the rest is close to zero. From 0.49 to 0.17.
+- LIME (fidelity R² 0.23): "0–2 priors" (−0.17), "age > 42" (−0.14), "no juvenile felonies" (−0.12) and "over 45" (−0.07) push the probability down; being male (+0.05) pushes it up a little.
+
+--> Do they agree? On the main story, yes: for both people the same two things decide the prediction, priors and age, in the same direction (many priors and young → high; few priors and old → low). They disagree on `juv_fel_count`: LIME gives "no juvenile felonies" a clear negative weight (−0.09 and −0.12), SHAP gives it about 0. Both are right for their own question: SHAP compares with the average person, who also has no juvenile felonies, so having none changes nothing; LIME compares with fake people who don't satisfy the rule, i.e. people *with* juvenile felonies. LIME's weights are also larger than SHAP's (e.g. priors +0.37 vs +0.19) for the same reason: a different comparison.
+
+Is LIME's fidelity high enough? For person 9783 (R² 0.68) its local linear model describes the pipeline reasonably well, so it is a useful second opinion. For person 2656 (R² 0.23) it does not: the linear model explains less than a quarter of the pipeline's behaviour around him, so I would not build an explanation on LIME there and rely on SHAP, which is exact for tree models (base value + contributions = the model's probability).
 
 ## The problem
 
